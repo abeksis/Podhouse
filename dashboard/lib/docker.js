@@ -167,6 +167,62 @@ async function pruneDangling() {
   };
 }
 
+/** `lscr.io/x/radarr:6.4` or `x@sha256:…` → `lscr.io/x/radarr`; a registry port is not a tag. */
+function repoOf(ref) {
+  const name = String(ref).split('@')[0];
+  const colon = name.lastIndexOf(':');
+  return colon > name.lastIndexOf('/') ? name.slice(0, colon) : name;
+}
+
+/**
+ * Old versions nothing will go back to.
+ *
+ * Every update and every self-update leaves the previous image on disk, and
+ * nothing removed them: one box filled its 99G system disk with 99 dashboard
+ * builds and ten copies of each app, and its apps' databases started failing
+ * with "disk I/O error". Per repository that a container uses, this keeps the
+ * images in use plus the NEWEST one not in use — the one an update rolls back
+ * to — and returns the rest. A repository no container uses is left alone: a
+ * stopped app, or an image that is not Podhouse's at all.
+ */
+function supersededImages(images, usedIds) {
+  const used = new Set(usedIds);
+  const byRepo = new Map();
+  for (const img of images) {
+    const refs = [...(img.RepoTags || []), ...(img.RepoDigests || [])].filter((r) => r && !r.startsWith('<none>'));
+    for (const repo of new Set(refs.map(repoOf))) {
+      if (!byRepo.has(repo)) byRepo.set(repo, []);
+      byRepo.get(repo).push(img);
+    }
+  }
+  const keep = new Set(used);
+  const drop = new Set();
+  for (const imgs of byRepo.values()) {
+    if (!imgs.some((i) => used.has(i.Id))) continue;
+    const spare = imgs.filter((i) => !used.has(i.Id)).sort((a, b) => (b.Created || 0) - (a.Created || 0));
+    if (spare.length) keep.add(spare[0].Id);
+    for (const i of spare.slice(1)) drop.add(i.Id);
+  }
+  return images.filter((i) => drop.has(i.Id) && !keep.has(i.Id));
+}
+
+/** Delete what supersededImages() picks. Needs the real socket: the worker only. */
+async function pruneSuperseded() {
+  const containers = await request('/v1.43/containers/json?all=1');
+  const images = await request('/v1.43/images/json');
+  let removed = 0;
+  let bytes = 0;
+  for (const img of supersededImages(images, containers.map((c) => c.ImageID))) {
+    try {
+      // No force: an image that is somehow still referenced stays put.
+      await request(`/v1.43/images/${encodeURIComponent(img.Id)}`, { method: 'DELETE', timeout: 60000 });
+      removed += 1;
+      bytes += img.Size || 0;
+    } catch { /* tagged twice, or picked up by a container meanwhile — next run */ }
+  }
+  return { removed, bytes };
+}
+
 /** Every image the daemon holds, with the tags it answers to. */
 async function listImages() {
   const raw = await request('/v1.43/images/json');
@@ -263,5 +319,5 @@ async function reachable() {
 
 module.exports = {
   listContainers, listNetworks, logs, version, reachable, normalizeState, imageDigests,
-  imageExists, listImages, danglingImages, pruneDangling,
+  imageExists, listImages, danglingImages, pruneDangling, supersededImages, pruneSuperseded,
 };

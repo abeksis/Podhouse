@@ -699,7 +699,9 @@ function seerrArr(arr, port) {
         ...(arr === 'radarr' ? { minimumAvailability: 'released' } : { enableSeasonFolders: true, seriesType: 'standard', animeSeriesType: 'anime' }),
       };
       if (old) {
-        await sr(base, 'PUT', `/api/v1/settings/${arr}/${old.id}`, { key, body: { ...old, ...body } });
+        // Seerr 3.5 rejects a PUT whose body carries the read-only id.
+        const { id, ...kept } = old;
+        await sr(base, 'PUT', `/api/v1/settings/${arr}/${id}`, { key, body: { ...kept, ...body } });
         return 'updated';
       }
       await sr(base, 'POST', `/api/v1/settings/${arr}`, { key, body });

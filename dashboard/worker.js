@@ -192,3 +192,17 @@ function listen() {
 }
 
 listen();
+
+// Old image versions, removed without anyone pressing anything — see
+// docker.supersededImages(). Five minutes after start, which is right after
+// every self-update, then daily for app updates. unref: never holds shutdown.
+async function pruneOldImages() {
+  try {
+    const { removed, bytes } = await docker.pruneSuperseded();
+    if (removed) log(`removed ${removed} old image versions (${Math.round(bytes / 1e9 * 10) / 10} GB)`);
+  } catch (err) {
+    log(`old image cleanup failed: ${err.message}`);
+  }
+}
+setTimeout(pruneOldImages, 5 * 60 * 1000).unref();
+setInterval(pruneOldImages, 24 * 60 * 60 * 1000).unref();
