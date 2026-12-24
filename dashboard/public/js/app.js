@@ -5692,13 +5692,13 @@ function renderUpdates(data) {
       ...versions.map((r) => updateRow(r, {
         kind: 'version', label: 'new version',
         title: 'A newer version of this app has been published.',
-        detail: `${r.tag} → ${r.newerVersion}`,
+        detail: `${upShort(r.tag)} → ${upShort(r.newerVersion)}`,
         action: `<button type="button" class="button is-small" data-upgrade="${escapeHtml(r.container)}">Upgrade</button>`,
       })),
       ...rebuilds.map((u) => updateRow(u, {
         kind: 'rebuild', label: 'security rebuild',
         title: 'The publisher rebuilt this same version with new layers — usually security patches underneath.',
-        detail: `${u.tag || 'same version'} · same version, patched image`,
+        detail: `${upShort(u.tag) || 'same version'} · same version, patched image`,
         action: `<button type="button" class="button is-small" data-update="${escapeHtml(u.container)}">Update</button>`,
       })),
       // A held-back row is NEWS, not a task. There is deliberately no button,
@@ -5707,7 +5707,7 @@ function renderUpdates(data) {
       ...held.map((h) => updateRow(h, {
         kind: 'held', label: 'held back',
         title: 'Not offered here: this needs a migration, not an image swap.',
-        detail: `${h.tag} → ${h.newerVersion} · ${h.why}`,
+        detail: `${upMajor(h.tag)} → ${upMajor(h.newerVersion)} · ${h.why}`,
         action: '<span class="update-note">Nothing to do &mdash; this is a notice</span>',
       })),
     ].join('');
@@ -5808,8 +5808,11 @@ const UNIT = { B: 1, kB: 1e3, KB: 1e3, MB: 1e6, GB: 1e9 };
 
 let upgradeRun = null;
 
-/** "4.0.20.3014-ls325" → "4.0.20.3014": the build suffix is not the version. */
-const upShort = (tag) => String(tag || '').replace(/-ls\d+$/, '');
+/**
+ * "v1.6.2-ls373" → "1.6.2", "12.4ubu2604-ls64" → "12.4": the app's version,
+ * without the image's build suffixes. Same rule as withoutBuild() in lib/versions.js.
+ */
+const upShort = (tag) => String(tag || '').replace(/(ubu\d+)?(_v[\d.]+)?-ls\d+$/, '').replace(/^v(?=\d)/, '');
 
 function openUpgrade(container, from, to) {
   const item = ((updatesState && updatesState.newVersions) || []).find((v) => v.container === container) || {};
@@ -6019,17 +6022,17 @@ function closeUpgrade(result) {
  */
 async function upgradeVersion(container, from, to) {
   const ok = await confirmDialog({
-    title: `Upgrade ${container} to ${to}?`,
+    title: `Upgrade ${container} to ${upShort(to)}?`,
     bodyHtml: `
-      <p>Moving from <code class="mono">${escapeHtml(from)}</code> to
-         <code class="mono">${escapeHtml(to)}</code>.</p>
+      <p>Moving from <code class="mono">${escapeHtml(upShort(from))}</code> to
+         <code class="mono">${escapeHtml(upShort(to))}</code>.</p>
       <p class="signin-note">A backup of this app is taken first, automatically. If the app does not
       come back healthy, the previous version is put straight back.</p>
       <p class="signin-note"><strong>Worth knowing:</strong> a new version can migrate its database on
       first start, and putting the old version back does not undo a migration. That is what the
       backup is for. The version is recorded in Podhouse's own state, so a later
       <code class="mono">git pull</code> will not conflict.</p>`,
-    confirmLabel: `Upgrade to ${to}`,
+    confirmLabel: `Upgrade to ${upShort(to)}`,
     danger: true,
     wide: true,
   });
@@ -6039,8 +6042,8 @@ async function upgradeVersion(container, from, to) {
   const result = await streamUpgrade(container);
   closeUpgrade(result);
   toast(result.ok
-    ? `${container} upgraded to ${to}.`
-    : `${container} was put back on ${from} — the log says why.`, result.ok ? 'success' : 'error', 12000);
+    ? `${container} upgraded to ${upShort(to)}.`
+    : `${container} was put back on ${upShort(from)} — the log says why.`, result.ok ? 'success' : 'error', 12000);
   loadUpdates();
 }
 
@@ -6067,7 +6070,7 @@ async function upgradeAll() {
     title: `Upgrade ${list.length} apps?`,
     bodyHtml: `
       <ul class="up-list">${list.map((v) => `<li><b>${escapeHtml(v.title || v.container)}</b>
-        <span class="mono">${escapeHtml(v.tag)} → ${escapeHtml(v.newerVersion)}</span></li>`).join('')}</ul>
+        <span class="mono">${escapeHtml(upShort(v.tag))} → ${escapeHtml(upShort(v.newerVersion))}</span></li>`).join('')}</ul>
       <p class="signin-note">One at a time. Each app is backed up first, and one that does not come back
       healthy is put back on its previous version while the rest carry on.</p>`,
     confirmLabel: `Upgrade ${list.length}`,
