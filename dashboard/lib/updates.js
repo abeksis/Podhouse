@@ -711,8 +711,10 @@ async function upgrade(which, { onLine = null, onEvent = null } = {}) {
       await composeLib.upService(item.module, item.service, { onLine });
     } catch (err) {
       say(`==> ${err.message} — putting the previous version back`, true);
-      await restore().catch(() => {});
-      throw Object.assign(new Error(`could not start ${item.newerVersion}: ${err.message}`), { status: 500 });
+      // Whether the old version is running again is part of the answer: the
+      // page says so, and must not guess.
+      const back = await restore().then(() => waitHealthy(item.container, onLine)).catch(() => ({ ok: false }));
+      throw Object.assign(new Error(`could not start ${item.newerVersion}: ${err.message}`), { status: 500, rolledBack: back.ok });
     }
 
     say('==> Waiting for it to come back healthy');

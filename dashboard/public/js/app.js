@@ -5372,19 +5372,19 @@ function renderPlatform(data) {
 /* ------------------------------------ Podhouse updating itself, as it happens */
 
 /**
- * The same ring an app upgrade uses, for the one update that is different:
- * Podhouse replacing itself. Same picture on purpose — "an update is running"
+ * The same steps window an app upgrade uses, for the one update that is
+ * different: Podhouse replacing itself. Same picture on purpose — "an update is running"
  * should look like one thing wherever it happens.
  *
  * Two things only this update has, and both are shown:
  *
  *   - the signature. Every release is signed, and the box refuses one that is
  *     not. "Signature on v0.21.0 checks out" is the line that says this is
- *     really a Podhouse release, so it earns a badge rather than a log line.
+ *     really a Podhouse release, so it is shown on the download's row.
  *
  *   - the minute the dashboard is gone. It rebuilds itself partway through, so
  *     the page loses its server — which is the update working, and looked
- *     exactly like it breaking. The sentence says so before it happens and
+ *     exactly like it breaking. The running step says so before it happens and
  *     while it is happening.
  *
  * The phases come from self-update.sh's own log, which writes "phase  message"
@@ -5392,9 +5392,12 @@ function renderPlatform(data) {
  * the new dashboard — so the message decides which step that is.
  */
 const PF_STEPS = ['backup', 'download', 'install', 'restart'];
-// Nouns, not verbs in a tense: "Downloaded" on a chip that is still
-// downloading was a small lie, measured on a replay of a real update log.
-const PF_LABEL = { backup: 'Backup', download: 'Download', install: 'Install', restart: 'Restart' };
+const PF_LABEL = {
+  backup: { done: 'Settings saved', now: 'Saving your settings', bad: 'Not ready to update', todo: 'Save your settings' },
+  download: { done: 'Downloaded', now: 'Downloading', bad: 'Download failed', todo: 'Download' },
+  install: { done: 'Installed', now: 'Installing', bad: 'Install failed', todo: 'Install' },
+  restart: { done: 'Dashboard is back', now: 'Restarting the dashboard', bad: 'The dashboard did not come back', todo: 'Restart the dashboard' },
+};
 
 let platformRun = null;
 
@@ -5406,39 +5409,22 @@ function pfStep(phase, message) {
   return null;
 }
 
-function openPlatformRing(from, to) {
-  const layer = document.createElement('div');
-  layer.className = 'dialog-layer';
-  layer.innerHTML = `
-    <div class="dialog is-wide is-upgrade" role="dialog" aria-modal="true" aria-labelledby="pf-title">
-      <h3 class="dialog-title up-title" id="pf-title">Updating Podhouse</h3>
-      <div class="up-body" id="pf-body"></div>
-      <div class="up-foot">
-        <span class="up-safe" id="pf-safe">${upSvg('shield')}If ${escapeHtml(to)} does not start, ${escapeHtml(from)} goes back on by itself</span>
-        <button type="button" class="linkish" data-act="pf-details">Show details</button>
-      </div>
-      <pre class="stream up-raw" id="pf-raw" hidden></pre>
-      <div class="dialog-actions" id="pf-actions" hidden>
-        <button type="button" class="button is-primary" data-act="pf-close">Close</button>
-      </div>
-    </div>`;
-  document.body.appendChild(layer);
-  platformRun = { layer, from, to, step: null, phase: null, message: '', signed: false, offline: false, outcome: null, detail: '' };
-  layer.querySelector('[data-act="pf-details"]').addEventListener('click', (e) => {
-    const raw = layer.querySelector('#pf-raw');
-    raw.hidden = !raw.hidden;
-    e.currentTarget.textContent = raw.hidden ? 'Show details' : 'Hide details';
-    if (!raw.hidden) raw.scrollTop = raw.scrollHeight;
+function openPlatformSteps(from, to) {
+  const layer = openStepsWindow({
+    title: 'Updating Podhouse',
+    art: '<img class="art-img" src="icons/homebox.svg" alt="">',
+    from,
+    to,
+    safe: `If ${to || 'the new version'} does not start, ${from} goes back on by itself`,
   });
-  drawPlatformRing();
+  platformRun = { layer, from, to, step: null, phase: null, message: '', signed: false, offline: false, outcome: null, detail: '' };
+  drawPlatformSteps();
 }
 
-function platformRingLine(line) {
+function platformStepsLine(line) {
   const r = platformRun;
   if (!r) return;
-  const raw = r.layer.querySelector('#pf-raw');
-  raw.appendChild(document.createTextNode(`${line}\n`));
-  if (!raw.hidden) raw.scrollTop = raw.scrollHeight;
+  stepsRaw(r.layer, line);
   const m = /^\s*([a-z]+)\s{2,}(.*)$/.exec(line);
   if (m) {
     r.phase = m[1];
@@ -5449,96 +5435,64 @@ function platformRingLine(line) {
     if (/roll(ing|ed)? ?back|putting .* back/i.test(m[2])) r.outcome = r.outcome || 'rolling-back';
   }
   r.offline = false;
-  drawPlatformRing();
+  drawPlatformSteps();
 }
 
 /** A poll failed. During the rebuild that is the update working, and the page says so. */
-function platformRingOffline() {
+function platformStepsOffline() {
   if (!platformRun || platformRun.offline) return;
   platformRun.offline = true;
-  drawPlatformRing();
+  drawPlatformSteps();
 }
 
+/** What the running step is doing, in words. */
 function pfSentence() {
   const r = platformRun;
-  const to = escapeHtml(r.to);
-  if (r.outcome === 'ok') return `<b>Podhouse is on ${to}.</b> Reloading the page…`;
-  if (r.outcome === 'failed') {
-    return `${to} did not start, so <b>this box is back on ${escapeHtml(r.from)}</b>.`
-      + (r.detail ? ` ${escapeHtml(r.detail)}` : ' Show details says why.');
-  }
-  if (r.outcome === 'rolling-back') return `Putting ${escapeHtml(r.from)} back…`;
-  if (r.offline) return 'The dashboard is restarting on the new version — <b>reconnecting</b>. This is expected and takes about a minute.';
+  if (r.offline) return 'The dashboard is restarting on the new version, and this page is reconnecting. This is expected and takes about a minute.';
   switch (r.phase) {
-    case 'checking': return 'Checking this box is ready to update…';
-    case 'backup': return 'Saving your settings before anything changes…';
-    case 'fetching': return `Downloading Podhouse ${to}…`;
-    case 'verifying':
-      return r.step === 'restart'
-        ? 'Waiting for the new dashboard to answer…'
-        : 'Checking the release is signed by Podhouse…';
-    case 'migrating': return 'Running migrations…';
-    // The script's own last line. Without these two the sentence fell back to
-    // "Starting…" for the second between the run ending and the dialog
-    // closing — the last thing on screen before success was the first word.
-    case 'done': return `<b>Podhouse is on ${to}.</b>`;
-    case 'failed': return `Something went wrong — putting ${escapeHtml(r.from)} back…`;
+    case 'checking': return 'Checking this box is ready to update';
+    case 'verifying': return r.step === 'restart' ? 'Waiting for the new dashboard to answer' : 'Checking the release is signed by Podhouse';
+    case 'migrating': return 'Running migrations';
     case 'installing':
       return /rebuild/i.test(r.message)
-        ? 'Rebuilding the dashboard. <b>This page goes quiet for about a minute</b> — that is the update working.'
-        : `Switching to ${to}…`;
-    default: return 'Starting…';
+        ? 'Rebuilding the dashboard. This page goes quiet for about a minute; that is the update working.'
+        : '';
+    default: return '';
   }
 }
 
-function pfStepState(s) {
-  const r = platformRun;
-  const i = PF_STEPS.indexOf(s);
-  const at = PF_STEPS.indexOf(r.step);
-  if (r.outcome === 'ok') return 'done';
-  if (r.outcome === 'failed' || r.outcome === 'rolling-back') return i < at ? 'done' : i === at ? 'bad' : 'todo';
-  return i < at ? 'done' : i === at ? 'now' : 'todo';
-}
-
-function drawPlatformRing() {
+function drawPlatformSteps() {
   const r = platformRun;
   if (!r) return;
-  const at = PF_STEPS.indexOf(r.step);
-  const overall = r.outcome === 'ok' ? 1 : at < 0 ? 0.03 : (at + 0.5) / PF_STEPS.length;
-  const tone = r.outcome === 'ok' ? ' is-ok' : (r.outcome === 'failed' || r.outcome === 'rolling-back') ? ' is-bad' : '';
-  const C = 326.7;
-  r.layer.querySelector('#pf-body').innerHTML = `
-    <div class="up-ba${tone}${r.offline ? ' is-waiting' : ''}">
-      <div class="up-ver is-old"><small>From</small><b class="mono">${escapeHtml(r.from)}</b></div>
-      <div class="up-ring">
-        <svg viewBox="0 0 120 120" aria-hidden="true"><circle class="up-track" cx="60" cy="60" r="52"/>
-          <circle class="up-fill" cx="60" cy="60" r="52" stroke-dasharray="${C}" stroke-dashoffset="${(C * (1 - overall)).toFixed(1)}"/></svg>
-        <span class="up-art"><img class="art-img" src="icons/homebox.svg" alt=""></span>
-      </div>
-      <div class="up-ver"><small>To</small><b class="mono">${escapeHtml(r.to)}</b></div>
-    </div>
-    <p class="up-say">${pfSentence()}</p>
-    <div class="up-chips">${PF_STEPS.map((s) => {
-      const st = pfStepState(s);
-      return `<span class="up-chip is-${st}">${st === 'done' ? upSvg('done') : ''}${escapeHtml(PF_LABEL[s])}</span>`;
-    }).join('')}${r.signed ? `<span class="up-chip is-signed">${upSvg('shield')}Signed release</span>` : ''}</div>`;
+  drawSteps(r.layer, PF_STEPS.map((s) => {
+    const state = stepState(PF_STEPS, s, r.step, r.outcome);
+    return {
+      state,
+      name: PF_LABEL[s][state],
+      note: s === 'download' && r.signed ? 'Signed release' : '',
+      sub: state === 'now' ? pfSentence() : '',
+    };
+  }));
+  if (r.outcome === 'ok') stepsMessage(r.layer, `Podhouse is on ${r.to}. Reloading the page…`);
+  else if (r.outcome === 'rolling-back' || (r.phase === 'failed' && !r.outcome)) stepsMessage(r.layer, `Putting ${r.from} back…`, 'is-bad');
+  else if (r.outcome === 'failed') {
+    const where = PF_STEPS.indexOf(r.step) < PF_STEPS.indexOf('install')
+      ? `Nothing was changed: this box is still on ${r.from}.`
+      : `${r.to} did not start, so this box is back on ${r.from}.`;
+    stepsMessage(r.layer, `${where} ${r.detail || 'Show details says why.'}`, 'is-bad');
+  }
 }
 
-function closePlatformRing(ok, detail) {
+function closePlatformSteps(ok, detail) {
   const r = platformRun;
   if (!r) return;
   r.outcome = ok ? 'ok' : 'failed';
   r.detail = detail || '';
   r.offline = false;
-  r.layer.querySelector('#pf-title').textContent = ok ? `Podhouse is on ${r.to}` : 'Podhouse was not updated';
-  if (ok) r.layer.querySelector('#pf-safe').hidden = true;
-  r.layer.querySelector('#pf-actions').hidden = false;
-  drawPlatformRing();
+  r.layer.querySelector('.up-title').textContent = ok ? 'Podhouse updated' : 'Podhouse was not updated';
+  r.layer.querySelector('.dialog-actions').hidden = false;
+  drawPlatformSteps();
   platformRun = null;
-  r.layer.querySelector('[data-act="pf-close"]').addEventListener('click', () => {
-    r.layer.remove();
-    loadModules(true);
-  });
 }
 
 async function startPlatformUpgrade(data) {
@@ -5563,7 +5517,7 @@ async function startPlatformUpgrade(data) {
     // The same dialog an image upgrade uses. A button that goes quiet for a
     // minute while the page it is on restarts needs to show its work.
     platformShown = 0;
-    openPlatformRing(data.current, data.latest);
+    openPlatformSteps(data.current, data.latest);
     pollPlatform();
   } catch (err) {
     toast(`Could not start the update: ${err.message}`, 'error', 8000);
@@ -5600,7 +5554,7 @@ function pollPlatform() {
       // while the browser could not reach anything — which is exactly the
       // stretch somebody wants to read.
       const lines = data.log || [];
-      for (let i = platformShown; i < lines.length; i += 1) platformRingLine(lines[i]);
+      for (let i = platformShown; i < lines.length; i += 1) platformStepsLine(lines[i]);
       platformShown = lines.length;
 
       if (!data.running) {
@@ -5608,7 +5562,7 @@ function pollPlatform() {
         platformPoll = null;
         const last = (data.history || [])[0];
         if (last && last.kind === 'platform') {
-          closePlatformRing(last.ok, last.ok ? '' : last.detail);
+          closePlatformSteps(last.ok, last.ok ? '' : last.detail);
           // The version changed underneath this page, so its CSS and JS are
           // now the previous release's. Reload rather than leave a mixed page
           // — but only after the dialog has had a moment to be read.
@@ -5620,7 +5574,7 @@ function pollPlatform() {
           // only thing that knows why, so say what it says rather than the
           // useless truth that something stopped.
           const why = data.progress && data.progress.message;
-          closePlatformRing(false, why || 'The update stopped before it began.');
+          closePlatformSteps(false, why || 'The update stopped before it began.');
           if (why) toast(why, 'error', 12000);
         }
         loadUpdates();
@@ -5628,7 +5582,7 @@ function pollPlatform() {
     } catch {
       missed += 1;
       // The dashboard is being rebuilt by the update being watched: say so.
-      platformRingOffline();
+      platformStepsOffline();
       // Five minutes of silence is a real problem. A minute of it is the
       // dashboard being rebuilt by the very update being watched.
       if (Date.now() - started > 300000 && missed > 3) {
@@ -5651,7 +5605,7 @@ async function loadPlatform() {
       // read rather than skipped. Without the dialog, progressLine has nowhere
       // to write and every line is silently dropped.
       platformShown = 0;
-      openPlatformRing(data.current, data.progress ? data.progress.to : '');
+      openPlatformSteps(data.current, data.progress ? data.progress.to : '');
       pollPlatform();
     }
   } catch { /* the card simply stays hidden */ }
@@ -5809,20 +5763,112 @@ function renderUpdateHistory(history) {
 /* ------------------------------------------------ the upgrade, as it happens */
 
 /**
- * An app upgrade drawn as the change itself: the old version, the new one,
- * and the app between them inside a ring that fills as the whole upgrade
- * goes — backup, download, switch, health — with one sentence under it saying
- * what is happening in words. The pull output stays under "Show details".
+ * An upgrade drawn as the list of things it does, in order: each one ticks off
+ * with what it took, and the one running now says how far it is. If it fails,
+ * the step it failed on is the one marked. The raw output stays under "Show
+ * details". Podhouse updating itself uses the same window.
  */
 
 /** The four things an upgrade does, in order. updates.upgrade() names them. */
 const UP_PHASES = ['backup', 'download', 'switch', 'health'];
-const UP_LABEL = { backup: 'Backed up', download: 'Downloading', switch: 'Switching', health: 'Health check' };
 const UP_ICON = {
   done: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+  bad: '<path d="M7 7l10 10M17 7L7 17"/>',
   shield: '<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/>',
 };
 const upSvg = (name, cls = 'up-ic') => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true">${UP_ICON[name]}</svg>`;
+
+/** The window both upgrades open. `safe` is the promise at the bottom until there is news. */
+function openStepsWindow({ title, art, from, to, safe }) {
+  const layer = document.createElement('div');
+  layer.className = 'dialog-layer';
+  layer.innerHTML = `
+    <div class="dialog is-wide is-upgrade" role="dialog" aria-modal="true" aria-labelledby="up-title">
+      <div class="up-head">
+        <span class="up-art">${art}</span>
+        <div class="up-names">
+          <h3 class="dialog-title up-title" id="up-title">${escapeHtml(title)}</h3>
+          <p class="up-vers mono" title="${escapeHtml(from)} → ${escapeHtml(to)}">${escapeHtml(upShort(from))} → <b>${escapeHtml(upShort(to))}</b></p>
+        </div>
+      </div>
+      <ol class="up-steps"></ol>
+      <div class="up-foot">
+        <span class="up-safe" aria-live="polite">${upSvg('shield')}<span class="up-msg">${escapeHtml(safe)}</span></span>
+        <button type="button" class="linkish" data-act="up-details" aria-expanded="false">Show details</button>
+      </div>
+      <pre class="stream up-raw" hidden></pre>
+      <div class="dialog-actions" hidden>
+        <button type="button" class="button is-primary" data-act="up-close">Close</button>
+      </div>
+    </div>`;
+  document.body.appendChild(layer);
+  layer.querySelector('[data-act="up-details"]').addEventListener('click', (e) => {
+    const raw = layer.querySelector('.up-raw');
+    raw.hidden = !raw.hidden;
+    e.currentTarget.textContent = raw.hidden ? 'Show details' : 'Hide details';
+    e.currentTarget.setAttribute('aria-expanded', String(!raw.hidden));
+    if (!raw.hidden) raw.scrollTop = raw.scrollHeight;
+  });
+  layer.querySelector('[data-act="up-close"]').addEventListener('click', () => {
+    layer.remove();
+    loadModules(true);
+  });
+  return layer;
+}
+
+function stepsRaw(layer, line) {
+  const raw = layer.querySelector('.up-raw');
+  raw.appendChild(document.createTextNode(`${line}\n`));
+  if (!raw.hidden) raw.scrollTop = raw.scrollHeight;
+}
+
+/** The line at the bottom, once there is something to say there. tone: '' or 'is-bad'. */
+function stepsMessage(layer, text, tone = '') {
+  const el = layer.querySelector('.up-safe');
+  el.className = `up-safe ${tone}`;
+  const msg = el.querySelector('.up-msg');
+  if (msg.textContent !== text) msg.textContent = text;
+}
+
+/** done, now, bad or todo — for one step, given the step the run is on. */
+function stepState(steps, step, at, outcome) {
+  if (outcome === 'ok') return 'done';
+  const i = steps.indexOf(step);
+  const cur = steps.indexOf(at);
+  if (i === cur) return outcome ? 'bad' : 'now';
+  return i < cur ? 'done' : 'todo';
+}
+
+/**
+ * Rows are { state, name, note, sub, pct }. Changed in place, not redrawn: a
+ * download reports many times a second, and new elements would restart the
+ * spinner and the bar's movement each time.
+ */
+function drawSteps(layer, rows) {
+  const ol = layer.querySelector('.up-steps');
+  if (!ol.children.length) {
+    ol.innerHTML = rows.map(() => `<li class="up-step"><span class="up-mark"></span><span class="up-name"></span>
+      <span class="up-note"></span><span class="up-sub" hidden></span><span class="up-bar" hidden><i></i></span></li>`).join('');
+  }
+  rows.forEach((row, i) => {
+    const li = ol.children[i];
+    if (li.dataset.state !== row.state) {
+      li.dataset.state = row.state;
+      li.className = `up-step is-${row.state}`;
+      li.querySelector('.up-mark').innerHTML = UP_ICON[row.state] ? upSvg(row.state) : '';
+      if (row.state === 'now') li.setAttribute('aria-current', 'step');
+      else li.removeAttribute('aria-current');
+    }
+    li.querySelector('.up-name').textContent = row.name;
+    li.querySelector('.up-note').textContent = row.note || '';
+    const sub = li.querySelector('.up-sub');
+    sub.textContent = row.sub || '';
+    sub.hidden = !row.sub;
+    const bar = li.querySelector('.up-bar');
+    bar.hidden = row.pct == null;
+    if (row.pct != null) bar.firstElementChild.style.width = `${(row.pct * 100).toFixed(1)}%`;
+  });
+}
 
 /**
  * One line of `docker pull`, as a layer and how much of it has arrived.
@@ -5852,35 +5898,20 @@ function openUpgrade(container, from, to) {
   const name = (svc && svc.friendly_name) || item.title || container;
   const art = iconArt((svc && svc.icon) || (mod && mod.theme && mod.theme.emoji), monogram(name, mod && mod.theme && mod.theme.color));
 
-  const layer = document.createElement('div');
-  layer.className = 'dialog-layer';
-  layer.innerHTML = `
-    <div class="dialog is-wide is-upgrade" role="dialog" aria-modal="true" aria-labelledby="up-title">
-      <h3 class="dialog-title up-title" id="up-title">Upgrading ${escapeHtml(name)}</h3>
-      <div class="up-body" id="up-body"></div>
-      <div class="up-foot">
-        <span class="up-safe" id="up-safe">${upSvg('shield')}If the new version does not come up, ${escapeHtml(upShort(from))} goes back on by itself</span>
-        <button type="button" class="linkish" data-act="up-details">Show details</button>
-      </div>
-      <pre class="stream up-raw" id="up-raw" hidden></pre>
-      <div class="dialog-actions" id="up-actions" hidden>
-        <button type="button" class="button is-primary" data-act="up-close">Close</button>
-      </div>
-    </div>`;
-  document.body.appendChild(layer);
+  const layer = openStepsWindow({
+    title: `Upgrading ${name}`,
+    art,
+    from,
+    to,
+    safe: `If it does not come up, ${upShort(from)} goes back on by itself`,
+  });
 
   upgradeRun = {
-    layer, name, art, from, to,
+    layer, name, from, to,
     phase: null, started: {}, ended: {},
     sizes: null, total: 0, got: {}, samples: [],
-    backupBytes: null, outcome: null, rolledBack: null,
+    backupBytes: null, outcome: null, result: null,
   };
-  layer.querySelector('[data-act="up-details"]').addEventListener('click', (e) => {
-    const raw = layer.querySelector('#up-raw');
-    raw.hidden = !raw.hidden;
-    e.currentTarget.textContent = raw.hidden ? 'Show details' : 'Hide details';
-    if (!raw.hidden) raw.scrollTop = raw.scrollHeight;
-  });
   drawUpgrade();
   return upgradeRun;
 }
@@ -5903,13 +5934,14 @@ function upgradeEvent(ev) {
   drawUpgrade();
 }
 
-function upgradeLine(line, err) {
+function upgradeLine(line) {
   const r = upgradeRun;
   if (!r) return;
-  const raw = r.layer.querySelector('#up-raw');
-  raw.appendChild(document.createTextNode(`${line}\n`));
-  if (!raw.hidden) raw.scrollTop = raw.scrollHeight;
-  if (err || /rolling back|putting the previous version back/i.test(line)) r.outcome = r.outcome || 'rolling-back';
+  stepsRaw(r.layer, line);
+  // Only updates.upgrade()'s own "==>" lines decide this. Not the error flag:
+  // docker compose writes ordinary pull progress to stderr, so going by it
+  // turned every healthy download red with "Putting 3.1.0 back…".
+  if (/^==> .*(rolling back|putting the previous version back)/i.test(line)) r.outcome = 'rolling-back';
 
   const m = PULL_LINE.exec(line);
   if (m && r.sizes && Object.prototype.hasOwnProperty.call(r.sizes, m[1])) {
@@ -5949,80 +5981,62 @@ function upDownload() {
 
 const upSecs = (n) => (n < 60 ? `${n} s` : `${Math.round(n / 60)} min`);
 
-/** The sentence for where the run is now — the one thing the ring design says in words. */
-function upSentence() {
+/** What each step is called before, during and after, and when it is the one that failed. */
+function upStepName(p, st) {
   const r = upgradeRun;
   const to = upShort(r.to);
-  if (r.outcome === 'ok') return `<b>${escapeHtml(r.name)}</b> is on ${escapeHtml(to)}.`;
-  if (r.outcome === 'failed') {
-    return r.rolledBack
-      ? `${escapeHtml(to)} did not come up, so <b>${escapeHtml(r.name)} is back on ${escapeHtml(upShort(r.from))}</b>. Show details says why.`
-      : `${escapeHtml(to)} did not come up, and the previous version did not come back either. Show details says why.`;
-  }
-  if (r.outcome === 'rolling-back') return `Putting ${escapeHtml(upShort(r.from))} back…`;
-  switch (r.phase) {
-    case 'backup': return `Backing up ${escapeHtml(r.name)}'s settings and database…`;
-    case 'download': {
-      const d = upDownload();
-      if (d.total) {
-        return `Downloading ${escapeHtml(r.name)} ${escapeHtml(to)} — <b>${bytes(d.got)} of ${bytes(d.total)}</b>`
-          + (d.eta ? `, about ${upSecs(d.eta)} left.` : '.');
-      }
-      return `Downloading ${escapeHtml(r.name)} ${escapeHtml(to)} — <b>${bytes(d.got)}</b> so far.`;
-    }
-    case 'switch': return `Stopping ${escapeHtml(upShort(r.from))} and starting ${escapeHtml(to)}…`;
-    case 'health': return `Waiting for ${escapeHtml(r.name)} to answer…`;
-    default: return 'Starting…';
+  switch (p) {
+    case 'backup':
+      if (st === 'done') return r.backupBytes == null ? 'No settings to back up' : 'Backup saved';
+      return { now: 'Backing up settings and database', bad: 'Backup failed', todo: 'Back up' }[st];
+    case 'download':
+      return { done: 'Downloaded', now: 'Downloading', bad: 'Download failed', todo: 'Download' }[st];
+    case 'switch':
+      return { done: `Switched to ${to}`, now: `Switching to ${to}`, bad: `${to} could not start`, todo: `Switch to ${to}` }[st];
+    default:
+      return { done: 'Up and running', now: 'Checking that it comes up', bad: `${to} did not come up`, todo: 'Check that it comes up' }[st];
   }
 }
 
-/** How far through the whole upgrade, 0..1, for the ring. The download is most of it. */
-function upOverall() {
+/** The figures at the end of a step's row: what is happening now, or what it took. */
+function upStepNote(p, st) {
   const r = upgradeRun;
-  if (r.outcome === 'ok') return 1;
-  const weight = { backup: 0.1, download: 0.7, switch: 0.1, health: 0.1 };
-  let sum = 0;
-  for (const p of UP_PHASES) {
-    if (p === r.phase) {
-      const inside = p === 'download' ? (upDownload().pct || 0) : 0.5;
-      return sum + weight[p] * inside;
-    }
-    sum += weight[p];
+  if (p === 'download' && st === 'now') {
+    const d = upDownload();
+    if (!d.total) return d.got ? `${bytes(d.got)} so far` : '';
+    return `${bytes(d.got)} of ${bytes(d.total)}${d.eta && d.pct < 1 ? ` · ${upSecs(d.eta)} left` : ''}`;
   }
-  return 0;
+  if (st !== 'done') return '';
+  const size = p === 'backup' ? r.backupBytes : p === 'download' ? r.total : 0;
+  const secs = r.ended[p] ? Math.max(1, Math.round((r.ended[p] - r.started[p]) / 1000)) : 0;
+  return [size && bytes(size), secs && upSecs(secs)].filter(Boolean).join(' · ');
 }
 
-function upStepState(p) {
+/** Why it was not upgraded, claiming no more than is known. */
+function upFailure() {
   const r = upgradeRun;
-  const i = UP_PHASES.indexOf(p);
-  const at = UP_PHASES.indexOf(r.phase);
-  if (r.outcome === 'ok') return 'done';
-  if (r.outcome === 'failed' || r.outcome === 'rolling-back') return i < at ? 'done' : i === at ? 'bad' : 'todo';
-  return i < at ? 'done' : i === at ? 'now' : 'todo';
+  const from = upShort(r.from);
+  if (!r.result.done) return 'The connection dropped, so the result is not known. Check the app before trying again.';
+  if (r.result.rolledBack) return `${r.name} is back on ${from}. Show details says why.`;
+  if (!r.phase || r.phase === 'backup') return `Nothing was changed: ${r.name} is still on ${from}. Show details says why.`;
+  return `${from} did not come back either. Show details says why.`;
 }
 
 function drawUpgrade() {
   const r = upgradeRun;
   if (!r) return;
-  const body = r.layer.querySelector('#up-body');
-  const tone = r.outcome === 'ok' ? ' is-ok' : (r.outcome === 'failed' || r.outcome === 'rolling-back') ? ' is-bad' : '';
-
-  const C = 326.7;
-  body.innerHTML = `
-    <div class="up-ba${tone}">
-      <div class="up-ver is-old"><small>From</small><b class="mono" title="${escapeHtml(r.from)}">${escapeHtml(upShort(r.from))}</b></div>
-      <div class="up-ring">
-        <svg viewBox="0 0 120 120" aria-hidden="true"><circle class="up-track" cx="60" cy="60" r="52"/>
-          <circle class="up-fill" cx="60" cy="60" r="52" stroke-dasharray="${C}" stroke-dashoffset="${(C * (1 - upOverall())).toFixed(1)}"/></svg>
-        <span class="up-art">${r.art}</span>
-      </div>
-      <div class="up-ver"><small>To</small><b class="mono" title="${escapeHtml(r.to)}">${escapeHtml(upShort(r.to))}</b></div>
-    </div>
-    <p class="up-say">${upSentence()}</p>
-    <div class="up-chips">${UP_PHASES.map((p) => {
-      const st = upStepState(p);
-      return `<span class="up-chip is-${st}">${st === 'done' ? upSvg('done') : ''}${escapeHtml(UP_LABEL[p])}</span>`;
-    }).join('')}</div>`;
+  drawSteps(r.layer, UP_PHASES.map((p) => {
+    const state = stepState(UP_PHASES, p, r.phase, r.outcome);
+    return {
+      state,
+      name: upStepName(p, state),
+      note: upStepNote(p, state),
+      pct: p === 'download' && state === 'now' ? upDownload().pct : null,
+    };
+  }));
+  if (r.outcome === 'rolling-back') stepsMessage(r.layer, `Putting ${upShort(r.from)} back…`, 'is-bad');
+  else if (r.outcome === 'failed') stepsMessage(r.layer, upFailure(), 'is-bad');
+  else if (r.outcome === 'ok') stepsMessage(r.layer, `${r.name} is on ${upShort(r.to)}`);
 }
 
 function closeUpgrade(result) {
@@ -6030,17 +6044,11 @@ function closeUpgrade(result) {
   if (!r) return;
   if (r.phase) r.ended[r.phase] = Date.now();
   r.outcome = result.ok ? 'ok' : 'failed';
-  r.rolledBack = result.rolledBack === true;
-  r.layer.querySelector('#up-title').textContent = result.ok ? `${r.name} is on ${upShort(r.to)}` : `${r.name} was not upgraded`;
-  const safe = r.layer.querySelector('#up-safe');
-  if (result.ok) safe.hidden = true;
-  r.layer.querySelector('#up-actions').hidden = false;
+  r.result = result;
+  r.layer.querySelector('.up-title').textContent = result.ok ? `${r.name} upgraded` : `${r.name} was not upgraded`;
+  r.layer.querySelector('.dialog-actions').hidden = false;
   drawUpgrade();
   upgradeRun = null;
-  r.layer.querySelector('[data-act="up-close"]').addEventListener('click', () => {
-    r.layer.remove();
-    loadModules(true);
-  });
 }
 
 /**
@@ -6074,7 +6082,7 @@ async function upgradeVersion(container, from, to) {
   closeUpgrade(result);
   toast(result.ok
     ? `${container} upgraded to ${upShort(to)}.`
-    : `${container} was put back on ${upShort(from)} — the log says why.`, result.ok ? 'success' : 'error', 12000);
+    : `${container} was not upgraded — Show details says why.`, result.ok ? 'success' : 'error', 12000);
   loadUpdates();
 }
 
@@ -6112,7 +6120,7 @@ async function upgradeAll() {
   const failed = [];
   for (const [i, v] of list.entries()) {
     const run = openUpgrade(v.container, v.tag, v.newerVersion);
-    run.layer.querySelector('#up-title').textContent = `Upgrading ${run.name} · ${i + 1} of ${list.length}`;
+    run.layer.querySelector('.up-title').textContent = `Upgrading ${run.name} · ${i + 1} of ${list.length}`;
     const result = await streamUpgrade(v.container);
     if (!result.ok) failed.push(run.name);
     closeUpgrade(result);
@@ -6120,7 +6128,7 @@ async function upgradeAll() {
   }
   const done = list.length - failed.length;
   toast(failed.length
-    ? `${done} of ${list.length} upgraded. Put back on the previous version: ${failed.join(', ')} — Past updates says why.`
+    ? `${done} of ${list.length} upgraded. Not upgraded: ${failed.join(', ')} — Past updates says why.`
     : `All ${list.length} apps upgraded.`, failed.length ? 'error' : 'success', 15000);
   loadModules(true);
   loadUpdates();
@@ -6150,11 +6158,11 @@ async function streamUpgrade(container) {
         try { msg = JSON.parse(raw); } catch { continue; }
         if (msg.done) result = { ...msg, ok: msg.ok === true };
         else if (msg.event) upgradeEvent(msg.event);
-        else if (typeof msg.line === 'string') upgradeLine(msg.line, msg.err);
+        else if (typeof msg.line === 'string') upgradeLine(msg.line);
       }
     }
   } catch (err) {
-    upgradeLine(`ERROR: ${err.message}`, true);
+    upgradeLine(`ERROR: ${err.message}`);
   }
   return result;
 }

@@ -1672,52 +1672,37 @@ a.stat:hover { border-color: var(--accent-line); text-decoration: none; }
 /* --------------------------------------------------------- app upgrade
    What an upgrade is doing, as it does it. The raw pull output is still
    there under "Show details"; this is what the lines mean. */
-.dialog.is-upgrade { max-width: 640px; }
-.up-title { margin-bottom: 0.4rem; }
+.dialog.is-upgrade { max-width: 520px; }
+.up-head { display: flex; align-items: center; gap: 0.9rem; padding-bottom: 0.9rem; border-bottom: 1px solid var(--line); }
+.up-names { min-width: 0; }
+.up-title { margin: 0; }
+.up-vers { margin: 0.15rem 0 0; font-size: 0.82rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.up-vers b { color: var(--text-2); font-weight: 600; }
 .up-ic { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; flex: none; }
-.up-foot { display: flex; align-items: center; gap: 0.8rem; margin-top: 1.1rem; padding-top: 0.9rem; border-top: 1px solid var(--line); font-size: 0.8rem; }
+.up-foot { display: flex; align-items: center; gap: 0.8rem; margin-top: 0.6rem; padding-top: 0.9rem; border-top: 1px solid var(--line); font-size: 0.8rem; }
 .up-safe { display: flex; align-items: center; gap: 0.45rem; color: var(--good); }
-.up-foot .linkish { margin-left: auto; }
+.up-safe.is-bad { color: var(--bad); }
+.up-foot .linkish { margin-left: auto; flex: none; }
 .up-raw { margin-top: 0.9rem; max-height: 240px; }
-.up-say { text-align: center; font-size: 0.98rem; color: var(--text-2); margin: 0.2rem 0 0; }
-.up-say b { color: var(--text); }
-
-/* ---- ring: from, the app, to */
-.up-ba { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 1.2rem; padding: 0.9rem 0 1.1rem; }
-.up-ver { text-align: center; min-width: 0; }
-.up-ver small { display: block; font-size: 0.68rem; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); font-weight: 700; }
-.up-ver b { display: block; margin-top: 0.2rem; font-size: 1.35rem; font-weight: 650; letter-spacing: -0.02em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.up-ver.is-old b { color: var(--muted); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--text) 25%, transparent); }
-.up-ring { position: relative; width: 118px; height: 118px; }
-.up-ring svg { width: 118px; height: 118px; transform: rotate(-90deg); }
-.up-track { fill: none; stroke: color-mix(in srgb, var(--text) 8%, transparent); stroke-width: 7; }
-.up-fill { fill: none; stroke: var(--accent); stroke-width: 7; stroke-linecap: round; transition: stroke-dashoffset 0.5s ease; }
-.up-ba.is-ok .up-fill { stroke: var(--good); }
-.up-ba.is-bad .up-fill { stroke: var(--bad); }
-.up-art { position: absolute; inset: 0; margin: auto; width: 54px; height: 54px; display: flex; align-items: center; justify-content: center; border-radius: 14px; overflow: hidden; font-size: 1.6rem; }
+.up-art { flex: none; width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; border-radius: 11px; overflow: hidden; font-size: 1.4rem; }
 .up-art .art-img { width: 100%; height: 100%; object-fit: contain; }
-.up-art .art-mono { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; border-radius: 12px; }
-.up-chips { display: flex; justify-content: center; flex-wrap: wrap; gap: 0.5rem; margin-top: 1rem; }
-.up-chip { display: inline-flex; align-items: center; gap: 0.35rem; font-size: 0.75rem; padding: 0.28rem 0.7rem; border-radius: 999px; background: var(--surface); color: var(--muted); }
-.up-chip .up-ic { width: 13px; height: 13px; }
-.up-chip.is-done { color: var(--good); }
-.up-chip.is-now { background: color-mix(in srgb, var(--accent) 18%, var(--surface)); color: var(--accent-text); }
-.up-chip.is-bad { background: color-mix(in srgb, var(--bad) 16%, var(--surface)); color: var(--bad); }
+.up-art .art-mono { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; border-radius: 11px; }
 
-@media (max-width: 560px) {
-  .up-ba { grid-template-columns: 1fr; }
-  .up-ver.is-old { display: none; }
-  .up-ring { margin: 0 auto; }
-}
-
-/* Podhouse updating itself: same ring, two extras. The signature gets a badge
-   because it is the proof the release is real; and while the dashboard is
-   rebuilding and the page cannot reach it, the ring breathes instead of
-   freezing, so a minute of silence does not read as a hang. */
-.up-chip.is-signed { color: var(--good); background: color-mix(in srgb, var(--good) 12%, var(--surface)); }
-.up-ba.is-waiting .up-fill { animation: up-breathe 1.6s ease-in-out infinite; }
-@keyframes up-breathe { 50% { opacity: 0.35; } }
-@media (prefers-reduced-motion: reduce) { .up-ba.is-waiting .up-fill { animation: none; } }
+.up-steps { list-style: none; margin: 0.5rem 0 0; padding: 0; }
+.up-step { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; align-items: center; column-gap: 0.8rem; padding: 0.55rem 0; font-size: 0.92rem; color: var(--text-2); }
+.up-mark { width: 20px; height: 20px; display: flex; align-items: center; justify-content: center; }
+.up-note { font-size: 0.8rem; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.up-sub { grid-column: 2 / -1; margin-top: 0.2rem; font-size: 0.82rem; color: var(--muted); }
+.up-bar { grid-column: 2 / -1; height: 4px; margin-top: 0.55rem; border-radius: 2px; overflow: hidden; background: color-mix(in srgb, var(--text) 10%, transparent); }
+.up-bar i { display: block; height: 100%; border-radius: 2px; background: var(--accent); transition: width 0.4s ease; }
+.up-step.is-done .up-mark { color: var(--good); }
+.up-step.is-now .up-name { color: var(--text); font-weight: 600; }
+.up-step.is-now .up-mark::before { content: ''; width: 14px; height: 14px; border-radius: 50%; border: 2px solid color-mix(in srgb, var(--accent) 25%, transparent); border-top-color: var(--accent); animation: up-spin 0.9s linear infinite; }
+.up-step.is-todo { color: var(--muted); }
+.up-step.is-todo .up-mark::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: color-mix(in srgb, var(--text) 18%, transparent); }
+.up-step.is-bad .up-mark, .up-step.is-bad .up-name { color: var(--bad); }
+@keyframes up-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .up-step.is-now .up-mark::before { animation: none; } }
 
 /* ---------------------------------------------------------------- sidebar
    A floating panel: how the box is on top, the pages in two labelled groups,

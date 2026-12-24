@@ -1327,7 +1327,7 @@ const server = http.createServer(async (req, res) => {
             send({ done: true, ...result });
           } catch (err) {
             send({ line: err.message, err: true });
-            send({ done: true, ok: false, error: err.message });
+            send({ done: true, ok: false, rolledBack: err.rolledBack === true, error: err.message });
           }
           return res.end();
         }
