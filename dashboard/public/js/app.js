@@ -5683,7 +5683,6 @@ function renderUpdates(data) {
   const list = $('#update-items');
   const rebuilds = data.available || [];
   const versions = data.newVersions || [];
-  const held = data.heldBack || [];
   const count = rebuilds.length + versions.length;
 
   $('#updates-count').textContent = String(count);
@@ -5691,8 +5690,6 @@ function renderUpdates(data) {
     ? [plural(versions.length, 'new version'), plural(rebuilds.length, 'rebuild')].filter(Boolean).join(' · ')
     : 'nothing waiting';
   $('#updates-apps-box').classList.toggle('is-waiting', count > 0);
-  $('#updates-held').textContent = String(held.length);
-  $('#updates-held-note').textContent = held.length ? 'needs a manual migration' : 'nothing needs a manual step';
   updateBadge(count);
 
   // Never say "up to date" without a check behind it — that is a claim, and
@@ -5725,11 +5722,12 @@ function renderUpdates(data) {
 
   if (!data.lastCheck) {
     list.innerHTML = '<p class="note-box">Press <strong>Check now</strong> to compare every app against its registry.</p>';
-  } else if (!count && !held.length) {
-    list.innerHTML = '<p class="note-box"><strong>No updates waiting.</strong> No newer version of any app was found. Numbered rebuilds of the version you already have (-ls64 to -ls65) are not listed; they arrive with the next version.</p>';
+  } else if (!count) {
+    list.innerHTML = '<p class="note-box"><strong>No updates waiting.</strong> Numbered rebuilds of the version you already have (-ls64 to -ls65) are not listed; they arrive with the next version.</p>';
   } else {
-    // New versions first: they are the news. Rebuilds next, held-back last
-    // and without a button — shown, so an old database is not a secret.
+    // New versions first: they are the news. Rebuilds next. A database on an
+    // older major version (data.heldBack) is not shown: there is nothing to do
+    // about it, and a row that can never be cleared reads as a fault.
     list.innerHTML = [
       ...versions.map((r) => updateRow(r, {
         kind: 'version', label: 'new version',
@@ -5742,15 +5740,6 @@ function renderUpdates(data) {
         title: 'The publisher rebuilt this same version with new layers — usually security patches underneath.',
         detail: `${upShort(u.tag) || 'same version'} · same version, patched image`,
         action: `<button type="button" class="button is-small" data-update="${escapeHtml(u.container)}">Update</button>`,
-      })),
-      // A held-back row is NEWS, not a task. There is deliberately no button,
-      // and with nothing where the button goes it reads as something stuck
-      // waiting for you — which is how it was read.
-      ...held.map((h) => updateRow(h, {
-        kind: 'held', label: 'held back',
-        title: 'Not offered here: this needs a migration, not an image swap.',
-        detail: `${heldVersions(h)} · ${h.why}`,
-        action: '<span class="update-note">Nothing to do &mdash; this is a notice</span>',
       })),
     ].join('');
   }
@@ -6093,12 +6082,6 @@ async function upgradeVersion(container, from, to) {
 function upMajor(tag) {
   const m = /^v?(\d+)/i.exec(upShort(tag));
   return m ? Number(m[1]) : null;
-}
-/** "14 → 17", or the whole tags when one does not start with its version ("pg16.4-ts2.17"). */
-function heldVersions(h) {
-  const a = upMajor(h.tag);
-  const b = upMajor(h.newerVersion);
-  return a == null || b == null ? `${h.tag} → ${h.newerVersion}` : `${a} → ${b}`;
 }
 function sameMajor(v) {
   const a = upMajor(v.tag);

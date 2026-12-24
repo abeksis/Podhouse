@@ -344,10 +344,9 @@ async function check() {
       }))
       .sort((a, b) => a.container.localeCompare(b.container));
 
-    // Versions that exist and are deliberately not offered. Shown rather than
-    // hidden: a database sitting on an old major version is worth knowing
-    // about, and "Podhouse never mentioned it" is how a box quietly ages. What
-    // it must not have is a button.
+    // Versions that exist and are deliberately not offered. In the API answer
+    // only: the page used to list them, and a permanent row with nothing to do
+    // about it was read as something broken.
     const heldBack = results
       .filter((r) => r.blockedVersion)
       .map((r) => ({
