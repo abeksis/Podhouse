@@ -5675,7 +5675,7 @@ function renderUpdates(data) {
   // action, one click closer.
   $('#updates-all').hidden = rebuilds.length < 2;
   // New versions in one go, but only the ones that stay on their major
-  // version: a build bump (-ls366 -> -ls368) or a patch. A major jump is
+  // version: a patch or a minor release. A major jump is
   // where migrations live, so it keeps its own button and its own warning.
   const batch = versions.filter(sameMajor);
   $('#upgrade-all').hidden = batch.length < 2;
