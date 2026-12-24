@@ -221,6 +221,7 @@ async function checkOne(target) {
   // must not turn a working rebuild check into an error.
   let newer = null;
   let blocked = null;
+  let tagsUnread = false;
   try {
     // From where the registry says a newer tag can be, and the whole list
     // when that comes back empty — a tag deleted upstream is not a valid
@@ -246,7 +247,10 @@ async function checkOne(target) {
       };
       newer = null;
     }
-  } catch { /* no tag listing here; the digest answer above still stands */ }
+  } catch {
+    // No tag listing here; the digest answer above still stands.
+    tagsUnread = true;
+  }
 
   return {
     ...target,
@@ -257,6 +261,31 @@ async function checkOne(target) {
     newerVersion: newer ? newer.tag : null,
     // A newer version that exists and deliberately is not offered.
     blockedVersion: blocked,
+    tagsUnread,
+  };
+}
+
+/**
+ * A container the registry would not answer for keeps the newer version the
+ * last check found. A rate limit is not news that the version went away, and
+ * the list used to empty itself every time ghcr.io answered 429.
+ *
+ * Only while the container is still on the same tag, and only what today's
+ * rule would still offer.
+ */
+function keepKnown(result, previous) {
+  if (result.skipped !== 'registry-unavailable' && !result.tagsUnread) return result;
+  const ref = registry.parseRef(result.image);
+  if (!ref) return result;
+  const same = (v) => v.container === result.container && v.tag === ref.tag
+    && versions.newerThan(ref.tag, [v.newerVersion]);
+  const known = (previous.newVersions || []).find(same);
+  const held = (previous.heldBack || []).find(same);
+  return {
+    ...result,
+    tag: ref.tag,
+    newerVersion: known ? known.newerVersion : null,
+    blockedVersion: held ? { tag: held.newerVersion, why: held.why } : null,
   };
 }
 
@@ -274,9 +303,10 @@ async function check() {
   checking = true;
   try {
     const list = await targets();
+    const previous = await readCache();
     const results = await inBatches(list, async (t) => {
       try {
-        return await checkOne(t);
+        return keepKnown(await checkOne(t), previous);
       } catch (err) {
         return { ...t, skipped: 'error', reason: err.message };
       }
@@ -717,4 +747,4 @@ async function upgrade(which, { onLine = null, onEvent = null } = {}) {
   }
 }
 
-module.exports = { check, status, apply, upgrade, readHistory, STALE_AFTER_MS, backupModule };
+module.exports = { keepKnown, check, status, apply, upgrade, readHistory, STALE_AFTER_MS, backupModule };
