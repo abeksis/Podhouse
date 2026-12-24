@@ -278,8 +278,25 @@ document.addEventListener('error', (e) => {
   const img = e.target;
   if (!(img instanceof HTMLImageElement)) return;
   if (img.dataset.fallback) img.outerHTML = img.dataset.fallback;
-  else if (img.dataset.remove) img.closest(img.dataset.remove)?.remove();
+  else if (img.dataset.remove) {
+    failedArt.set(img.getAttribute('src'), Date.now());
+    img.closest(img.dataset.remove)?.remove();
+  }
 }, true);
+
+/**
+ * Posters that did not load, and when. "Right now" is drawn again every ten
+ * seconds; without this each redraw would put the frame back and take it away
+ * again. Asked for again after ten minutes, since new artwork does arrive.
+ */
+const failedArt = new Map();
+
+/** The address of a poster, or null when there is none to show. */
+function artSrc(service, id) {
+  if (!id) return null;
+  const src = `api/insights/art?service=${encodeURIComponent(service)}&id=${encodeURIComponent(id)}`;
+  return Date.now() - (failedArt.get(src) || 0) < 600000 ? null : src;
+}
 
 /** Two letters for an app with no artwork of its own. */
 function initialsOf(label) {
@@ -1023,6 +1040,9 @@ function renderLauncher(modules) {
   if (!tiles.length) {
     $('#dock').innerHTML = '<p class="empty">No apps yet. '
       + '<a href="#apps" data-page="apps">Open the catalog</a> to add some.</p>';
+    // The last app may have been removed with its sheet still open.
+    state.picked = null;
+    renderDetail(null);
     return;
   }
 
@@ -5034,7 +5054,7 @@ function marqueeView(data) {
   const chips = days.map((d) => `
     <div class="mq-day"><small>${escapeHtml(d.when)}</small><div>${d.rows.map((r) => `
       <figure title="${escapeHtml(`${r.title} ${r.detail || ''}`.trim())}">
-        <div class="mq-poster"><span>${escapeHtml(r.title)}</span>${r.art ? `<img src="api/insights/art?service=${encodeURIComponent(r.source)}&id=${encodeURIComponent(r.art)}" alt="" loading="lazy" data-remove="img">` : ''}</div>
+        <div class="mq-poster"><span>${escapeHtml(r.title)}</span>${artSrc(r.source, r.art) ? `<img src="${artSrc(r.source, r.art)}" alt="" loading="lazy" data-remove="img">` : ''}</div>
         <figcaption>${r.source === 'radarr' ? `🎬 ${escapeHtml(r.title)}` : escapeHtml((r.detail || '').split(' · ')[0])}</figcaption>
       </figure>`).join('')}</div></div>`).join('');
   const more = Math.max(0, next.length - 11);
@@ -5059,8 +5079,9 @@ function marqueeView(data) {
   const url = open ? appUrl(open) : null;
   // `data-remove` takes the frame away rather than leaving a broken-image glyph:
   // a series added a minute ago has no artwork yet, and that is ordinary.
-  const poster = art
-    ? `<div class="mq-art"><img src="api/insights/art?service=${encodeURIComponent(art.service)}&id=${encodeURIComponent(art.id)}"
+  const artUrl = art && artSrc(art.service, art.id);
+  const poster = artUrl
+    ? `<div class="mq-art"><img src="${artUrl}"
          alt="" loading="lazy" data-remove=".mq-art"></div>`
     : '';
 
@@ -5643,8 +5664,12 @@ async function loadUpdates({ force = false } = {}) {
     const data = await (await fetch('api/updates')).json();
     // Names and icons come from the module list. Opened straight on this page,
     // the updates can arrive first and every row would be drawn as initials.
-    if (!state.modules.length) await loadModules();
+    // Waited for briefly only: that list asks Docker, which can hang, and what
+    // is waiting must show regardless. Late, it draws the rows again.
+    const modules = state.modules.length ? null : loadModules();
+    if (modules) await Promise.race([modules, new Promise((done) => { setTimeout(done, 1500); })]);
     renderUpdates(data);
+    if (modules && !state.modules.length) modules.then(() => renderUpdates(updatesState));
     // Nothing cached, or cached long enough ago that showing it without
     // saying "this is old" would be misleading. Re-check in the background.
     if ((force || data.stale) && !data.checking && !data.applying) runUpdateCheck({ quiet: true });
@@ -5701,7 +5726,7 @@ function renderUpdates(data) {
   if (!data.lastCheck) {
     list.innerHTML = '<p class="note-box">Press <strong>Check now</strong> to compare every app against its registry.</p>';
   } else if (!count && !held.length) {
-    list.innerHTML = '<p class="note-box"><strong>Everything is current.</strong> Every app on this box is on the newest build of its version, and no newer version is waiting.</p>';
+    list.innerHTML = '<p class="note-box"><strong>No updates waiting.</strong> No newer version of any app was found. Numbered rebuilds of the version you already have (-ls64 to -ls65) are not listed; they arrive with the next version.</p>';
   } else {
     // New versions first: they are the news. Rebuilds next, held-back last
     // and without a button — shown, so an old database is not a secret.
@@ -5724,7 +5749,7 @@ function renderUpdates(data) {
       ...held.map((h) => updateRow(h, {
         kind: 'held', label: 'held back',
         title: 'Not offered here: this needs a migration, not an image swap.',
-        detail: `${upMajor(h.tag)} → ${upMajor(h.newerVersion)} · ${h.why}`,
+        detail: `${heldVersions(h)} · ${h.why}`,
         action: '<span class="update-note">Nothing to do &mdash; this is a notice</span>',
       })),
     ].join('');
@@ -6069,6 +6094,12 @@ function upMajor(tag) {
   const m = /^v?(\d+)/i.exec(upShort(tag));
   return m ? Number(m[1]) : null;
 }
+/** "14 → 17", or the whole tags when one does not start with its version ("pg16.4-ts2.17"). */
+function heldVersions(h) {
+  const a = upMajor(h.tag);
+  const b = upMajor(h.newerVersion);
+  return a == null || b == null ? `${h.tag} → ${h.newerVersion}` : `${a} → ${b}`;
+}
 function sameMajor(v) {
   const a = upMajor(v.tag);
   return a != null && a === upMajor(v.newerVersion);
@@ -6171,10 +6202,10 @@ async function runUpdateCheck({ quiet = false } = {}) {
     if (!res.ok) throw new Error(data.error || 'the check did not complete');
     renderUpdates({ ...data, history: updatesState.history || [] });
     if (!quiet) {
-      const n = (data.available || []).length;
+      const n = (data.available || []).length + (data.newVersions || []).length;
       toast(n
-        ? `${n} container${n === 1 ? '' : 's'} can be updated.`
-        : 'Everything on this box is running the newest build of its version.', 'success');
+        ? `${n} app${n === 1 ? '' : 's'} can be updated.`
+        : 'No app updates found.', 'success');
     }
   } catch (err) {
     if (!quiet) toast(err.message, 'error');

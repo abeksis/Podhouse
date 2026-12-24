@@ -36,3 +36,13 @@ test('the page shows the app version only', () => {
     ['7.0.3.10918-ls331', '7.0.3.10918'], ['0.29.8', '0.29.8'], ['v3.3.5', '3.3.5'], [undefined, ''],
   ]) assert.strictEqual(upShort(tag), shown);
 });
+
+test('a held-back row never reads "null"', () => {
+  const src = require('node:fs').readFileSync(require('node:path').join(__dirname, '../public/js/app.js'), 'utf8').replace(/\r/g, '');
+  const pick = (re) => re.exec(src)[0];
+  const held = new Function([
+    pick(/^const upShort = .*$/m), pick(/^function upMajor[\s\S]*?^}/m), pick(/^function heldVersions[\s\S]*?^}/m), 'return heldVersions;',
+  ].join('\n'))();
+  assert.strictEqual(held({ tag: '14-vectorchord0.4.3', newerVersion: '17-vectorchord0.4.3' }), '14 → 17');
+  assert.strictEqual(held({ tag: 'pg16.4-ts2.17', newerVersion: 'pg17.0-ts2.17' }), 'pg16.4-ts2.17 → pg17.0-ts2.17');
+});

@@ -118,3 +118,8 @@ test('no inline event handlers: the CSP blocks them, silently', () => {
     assert.deepStrictEqual(src.match(/\son(error|load|click|change|input|submit)="[^"]*/g) || [], [], file);
   }
 });
+
+test('the app sheet starts hidden: it darkens the whole page', () => {
+  const html = fs.readFileSync(path.join(PUBLIC, 'index.html'), 'utf8');
+  assert.match(html, /<div[^>]*id="detail"[^>]*\shidden/);
+});
