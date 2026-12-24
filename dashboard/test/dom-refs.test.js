@@ -111,3 +111,10 @@ test('the pattern that broke 0.18.0 is one this test can see', () => {
   const found = [...sample.matchAll(/'#([A-Za-z][A-Za-z0-9_-]*)'/g)].map((m) => m[1]);
   assert.deepStrictEqual(found, ['live-enabled', 'live-transfers']);
 });
+
+test('no inline event handlers: the CSP blocks them, silently', () => {
+  for (const file of ['index.html', 'js/app.js']) {
+    const src = fs.readFileSync(path.join(PUBLIC, file), 'utf8');
+    assert.deepStrictEqual(src.match(/\son(error|load|click|change|input|submit)="[^"]*/g) || [], [], file);
+  }
+});

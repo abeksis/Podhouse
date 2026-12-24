@@ -261,11 +261,25 @@ function iconArt(icon, mono) {
   const src = iconSrc(icon);
   if (src) {
     return `<img class="art-img" src="${escapeHtml(src)}" alt="" loading="lazy"
-      onerror="this.outerHTML=${escapeHtml(JSON.stringify(mono)).replace(/"/g, '&quot;')}">`;
+      data-fallback="${escapeHtml(mono)}">`;
   }
   if (icon) return `<span class="art-emoji">${escapeHtml(String(icon))}</span>`;
   return mono;
 }
+
+/**
+ * An image that does not load. One listener rather than an `onerror` on each:
+ * the page's CSP (script-src 'self') blocks inline handlers, so those never
+ * ran. `error` does not bubble, hence the capture.
+ *   data-fallback="<markup>"  is replaced by that markup
+ *   data-remove="<selector>"  takes the closest match away with it
+ */
+document.addEventListener('error', (e) => {
+  const img = e.target;
+  if (!(img instanceof HTMLImageElement)) return;
+  if (img.dataset.fallback) img.outerHTML = img.dataset.fallback;
+  else if (img.dataset.remove) img.closest(img.dataset.remove)?.remove();
+}, true);
 
 /** Two letters for an app with no artwork of its own. */
 function initialsOf(label) {
@@ -5020,7 +5034,7 @@ function marqueeView(data) {
   const chips = days.map((d) => `
     <div class="mq-day"><small>${escapeHtml(d.when)}</small><div>${d.rows.map((r) => `
       <figure title="${escapeHtml(`${r.title} ${r.detail || ''}`.trim())}">
-        <div class="mq-poster"><span>${escapeHtml(r.title)}</span>${r.art ? `<img src="api/insights/art?service=${encodeURIComponent(r.source)}&id=${encodeURIComponent(r.art)}" alt="" loading="lazy" onerror="this.remove()">` : ''}</div>
+        <div class="mq-poster"><span>${escapeHtml(r.title)}</span>${r.art ? `<img src="api/insights/art?service=${encodeURIComponent(r.source)}&id=${encodeURIComponent(r.art)}" alt="" loading="lazy" data-remove="img">` : ''}</div>
         <figcaption>${r.source === 'radarr' ? `🎬 ${escapeHtml(r.title)}` : escapeHtml((r.detail || '').split(' · ')[0])}</figcaption>
       </figure>`).join('')}</div></div>`).join('');
   const more = Math.max(0, next.length - 11);
@@ -5043,11 +5057,11 @@ function marqueeView(data) {
   if (!figs.length && !rows.length && !moving.length) return '';
 
   const url = open ? appUrl(open) : null;
-  // `onerror` removes the frame rather than leaving a broken-image glyph:
+  // `data-remove` takes the frame away rather than leaving a broken-image glyph:
   // a series added a minute ago has no artwork yet, and that is ordinary.
   const poster = art
     ? `<div class="mq-art"><img src="api/insights/art?service=${encodeURIComponent(art.service)}&id=${encodeURIComponent(art.id)}"
-         alt="" loading="lazy" onerror="this.closest('.mq-art').remove()"></div>`
+         alt="" loading="lazy" data-remove=".mq-art"></div>`
     : '';
 
   return `<div class="mq-top"><div class="mq${poster ? ' has-art' : ''}">
@@ -5627,6 +5641,9 @@ async function loadUpdates({ force = false } = {}) {
   if (!list) return;
   try {
     const data = await (await fetch('api/updates')).json();
+    // Names and icons come from the module list. Opened straight on this page,
+    // the updates can arrive first and every row would be drawn as initials.
+    if (!state.modules.length) await loadModules();
     renderUpdates(data);
     // Nothing cached, or cached long enough ago that showing it without
     // saying "this is old" would be misleading. Re-check in the background.
